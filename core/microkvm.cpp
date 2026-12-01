@@ -1,6 +1,8 @@
 #include <asm/kvm.h>
+#include <cstdint>
 #include <cstdio>
 #include <fcntl.h>
+#include <sys/types.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <linux/kvm.h>
@@ -9,6 +11,7 @@
 #include <stddef.h>
 #include <cstring>
 #include <cstdlib>
+#include <iostream>
 
 class KvmDevice {
     private:
@@ -27,6 +30,7 @@ class KvmDevice {
                 throw std::runtime_error(msg);
             }
         }
+        static constexpr uint16_t PIO_PORT = 0x10;
         
     public:
         KvmDevice(){
@@ -86,7 +90,15 @@ class KvmDevice {
             check(ioctl(vmfd, KVM_SET_USER_MEMORY_REGION, &region), "KVM_SET_USER_MEMORY_REGION");
 
             // 4. Create vCPU and map kvm_run
-            static const unsigned char guest_code[] = { 0xf4 /* hlt */ };
+            static const unsigned char guest_code[] = { 
+                0xB0, 'H',      /* mov al, 'H' */
+                0xE6, 0x10,     /* out 0x10, al */
+                0xB0, 'i',      /* move al, 'i' */
+                0xE6, 0x10,     /* out 0x10, al */
+                0xB0, '\n',     /* mov al, '\n' */
+                0xE6, 0x10,     /* out 0x10, al */
+                0xf4            /* hlt */
+            };
             std::memcpy(guest_mem, guest_code, sizeof(guest_code));
             
             vcpufd = ioctl(vmfd, KVM_CREATE_VCPU, 0);
@@ -121,14 +133,29 @@ class KvmDevice {
 
 
             // 6. Run & Check exit reason
-            check(ioctl(vcpufd, KVM_RUN, 0), "KVM_RUN");
-            switch (run->exit_reason) {
-                case KVM_EXIT_HLT:
-                    std::printf("Guest executed HLT. Success!\n");
-                    break;
-                default:
-                    std::printf("Unexpected exit reason: %u\n", run->exit_reason);
-                    break;
+            bool running = true;
+            while(running) {
+                check(ioctl(vcpufd, KVM_RUN, 0), "KVM_RUN");
+                switch (run->exit_reason) {
+                    case KVM_EXIT_IO:
+                        if(run->io.port == PIO_PORT && run->io.direction == KVM_EXIT_IO_OUT){
+                            putchar(*(char *) ((char *)run + run->io.data_offset));
+                        }
+                        break;
+
+                    case KVM_EXIT_HLT:
+                        std::cout << "Guest halted. \n";
+                        running = false;
+                        break;
+                    case KVM_EXIT_SHUTDOWN:
+                        std::cerr << "Guest triple-faulted (KVM_EXIT_SHUTDOWN).\n";
+                        running = false;
+                        break;
+                    default:
+                        std::printf("Unexpected exit reason: %u\n", run->exit_reason);
+                        running = false;
+                        break;
+                }
             }
         }
         ~KvmDevice() {

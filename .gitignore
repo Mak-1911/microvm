@@ -1,0 +1,4 @@
+.zed 
+# Ignore build and binary directories
+/bin/
+/build/
