@@ -63,3 +63,23 @@ for (;;) {
 ```
 
 #### Results
+```
+Hi
+Guest halted.
+```
+`Hi` and the newlines comes from the guest's three out instructions, rendered by the VMM.
+`Guest halted` is printed by the VMM after receiving `KVM_EXIT_HLT` 
+
+Here Port I/O in this step is required only for checking the port number and output direction, then printing one character. Port number and data is passed to VMM by KVM through `KVM_EXIT_IO` and shared memory.
+
+So during `out` instruction
+```
+Guest execution
+  ↓
+VM exit
+  ↓
+Userspace device emulation (putchar)
+  ↓
+VM entry (KVM_RUN)
+```
+this is the loop flow.

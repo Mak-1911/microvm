@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fcntl.h>
+#include <ios>
 #include <sys/types.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
@@ -12,6 +13,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <iostream>
+#include <fstream>
 
 class KvmDevice {
     private:
@@ -31,6 +33,30 @@ class KvmDevice {
             }
         }
         static constexpr uint16_t PIO_PORT = 0x10;
+        void load_guest_binary(const char* path){
+            std::ifstream file(
+                path,
+                std::ios::binary | std::ios::ate
+            );
+            if (!file){
+                throw std::runtime_error("Failed to open guest bin");
+            }
+            std::streamoff size = 
+                static_cast<std::streamoff>(file.tellg());
+            if (size < 0 ||
+                static_cast<std::uint64_t>(size) > guest_mem_size){
+                    throw std::runtime_error("Invalid guest binary size");
+            }
+            file.seekg(0, std::ios::beg);
+
+            if(!file.read(
+                static_cast<char*>(guest_mem),
+                static_cast<std::streamsize>(size)
+            )) {
+                throw std::runtime_error("Failed to read guest binary");
+            }
+            std::cout << "Loaded guest: " << size << " bytes\n";
+        }
         
     public:
         KvmDevice(){
@@ -90,16 +116,7 @@ class KvmDevice {
             check(ioctl(vmfd, KVM_SET_USER_MEMORY_REGION, &region), "KVM_SET_USER_MEMORY_REGION");
 
             // 4. Create vCPU and map kvm_run
-            static const unsigned char guest_code[] = { 
-                0xB0, 'H',      /* mov al, 'H' */
-                0xE6, 0x10,     /* out 0x10, al */
-                0xB0, 'i',      /* move al, 'i' */
-                0xE6, 0x10,     /* out 0x10, al */
-                0xB0, '\n',     /* mov al, '\n' */
-                0xE6, 0x10,     /* out 0x10, al */
-                0xf4            /* hlt */
-            };
-            std::memcpy(guest_mem, guest_code, sizeof(guest_code));
+            load_guest_binary("core/guest.bin");
             
             vcpufd = ioctl(vmfd, KVM_CREATE_VCPU, 0);
             check(vcpufd, "KVM_CREATE_VCPU");
