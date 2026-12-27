@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <fstream>
+#include <vector>
 
 class KvmDevice {
     private:
@@ -115,11 +116,59 @@ class KvmDevice {
             // Pass &region (pointer), not region by value
             check(ioctl(vmfd, KVM_SET_USER_MEMORY_REGION, &region), "KVM_SET_USER_MEMORY_REGION");
 
+            auto* pml4 = reinterpret_cast<uint64_t*>(
+                static_cast<char*>(guest_mem) + 0x70000
+            );
+
+            auto* pdpt = reinterpret_cast<uint64_t*>(
+                static_cast<char*>(guest_mem) + 0x71000
+            );
+
+            auto* pd = reinterpret_cast<uint64_t*>(
+                static_cast<char*>(guest_mem) + 0x72000
+            );
+
+            // Clear the three 4 KB tables
+            std::memset(pml4, 0, 4096);
+            std::memset(pdpt, 0, 4096);
+            std::memset(pd, 0, 4096);
+
+            // Connect the page table hierarchy
+            pml4[0] = 0x71000 | 0x3;
+            pdpt[0] = 0x72000 | 0x3;
+            pd[0] = 0x00000 | 0x83;
+
             // 4. Create vCPU and map kvm_run
             load_guest_binary("core/guest.bin");
             
             vcpufd = ioctl(vmfd, KVM_CREATE_VCPU, 0);
             check(vcpufd, "KVM_CREATE_VCPU");
+
+            /* Configure guest CPUID */
+            constexpr uint32_t MAX_CPUID_ENTRIES = 256;
+
+            std::vector<uint8_t> cpuid_buffer(
+                sizeof(kvm_cpuid2) +
+                MAX_CPUID_ENTRIES * sizeof(kvm_cpuid_entry2)
+            );
+
+            auto* cpuid = reinterpret_cast<kvm_cpuid2*>(
+                cpuid_buffer.data()
+            );
+
+            cpuid->nent = MAX_CPUID_ENTRIES;
+
+            // Get features supported by the host/KVM
+            check(
+                ioctl(kvmfd, KVM_GET_SUPPORTED_CPUID, cpuid),
+                "KVM_GET_SUPPORTED_CPUID"
+            );
+            
+            // Expose those features to the guest
+            check(
+                ioctl(vcpufd, KVM_SET_CPUID2, cpuid),
+                "KVM_SET_CPUID2"
+            );
             
             mmap_size = ioctl(kvmfd, KVM_GET_VCPU_MMAP_SIZE, 0);
             check(mmap_size, "KVM_GET_VCPU_MMAP_SIZE");
@@ -134,6 +183,7 @@ class KvmDevice {
             sregs.cs.base = 0;
             sregs.cs.selector = 0;
             // Setting the KVM registers with configured code segment values (cs)
+            sregs.efer |= (1<<8);    /* LME = Long Mode Enable*/
             check(ioctl(vcpufd, KVM_SET_SREGS, &sregs), "KVM_SET_SREGS");
             /* General Registers - Start from zero */
 
