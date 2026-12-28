@@ -56,7 +56,13 @@ long_mode:
     .byte 0xE6, 0x10
     .byte 0xB0, '\n'
     .byte 0xE6, 0x10
-    hlt
+
+    /* After PIO O/P in long mode*/
+    .byte 0x48, 0xC7, 0xC3, 0x00, 0x00, 0x0D, 0x00      /* mov rbx, 0xD0000*/
+    .byte 0xB0, 'M'                                     /* mov al, 'M'*/
+    .byte 0x88, 0x03                                    /* mov [rbx], al*/
+    .byte 0xB0, '\n'                                    /* mov al, '\n'*/
+    .byte 0x88, 0x03                                    /* mov [rbx], al*/
     
 /* Far jump pointer*/
 .align 4

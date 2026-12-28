@@ -1,3 +1,4 @@
+#include "microkvm.h"
 #include <asm/kvm.h>
 #include <cstdint>
 #include <cstdio>
@@ -98,24 +99,32 @@ class KvmDevice {
             // This tells KVM to associate guest physical address 0 with this host virtual address. 
             // The memory slot identifies the backing store for guest physical memory and is used 
             // to set up second-stage address translation, such as EPT/NPT.
-            kvm_userspace_memory_region region{};
 
-            region.slot = 0;
-            region.guest_phys_addr = 0;
-            region.memory_size = guest_mem_size;
-            region.userspace_addr =
-                static_cast<uint64_t>(
-                    reinterpret_cast<uintptr_t>(guest_mem)
-                );
 
-            // Placing the hlt (halt) instruction at Guest Physical Address (GPA) 0, 
-            // which is the exact entry point where the vCPU begins execution, implies a minimalist, 
-            // bare-metal virtualization test or "hello world" hypervisor setup
+            /* Slot 0: GPA 0x00000 – 0xCFFFF (832 KB) */
+            kvm_userspace_memory_region region1{};
+
+            region1.slot = GuestMemory::SLOT0_ID;
+            region1.guest_phys_addr = GuestMemory::SLOT0_GPA;
+            region1.memory_size = GuestMemory::SLOT0_SIZE;
+            region1.userspace_addr = 
+                    reinterpret_cast<uintptr_t>(guest_mem) + GuestMemory::SLOT0_GPA;
+
+            /* Slot 1: GPA 0xD1000 - 0xFFFFF (188 KB) */
+            kvm_userspace_memory_region region2{};
+
+            region2.slot = GuestMemory::SLOT1_ID;
+            region2.guest_phys_addr = GuestMemory::SLOT1_GPA;
+            region2.memory_size = GuestMemory::SLOT1_SIZE;
+            region2.userspace_addr = 
+                reinterpret_cast<uintptr_t>(guest_mem) + GuestMemory::SLOT1_GPA;
+
+            /* Register each slot */
+            check(ioctl(vmfd, KVM_SET_USER_MEMORY_REGION, &region1), "KVM_SET_USER_MEMORY_REGION");
+            check(ioctl(vmfd, KVM_SET_USER_MEMORY_REGION, &region2), "KVM_SET_USER_MEMORY_REGION");
+
+            /* GPA 0xD0000 — 0xD0FFF: no registered slot -> MMIO */
             
-            // ioctl: system call used to communicate with device drivers and configure hardware parameters.
-            // Pass &region (pointer), not region by value
-            check(ioctl(vmfd, KVM_SET_USER_MEMORY_REGION, &region), "KVM_SET_USER_MEMORY_REGION");
-
             auto* pml4 = reinterpret_cast<uint64_t*>(
                 static_cast<char*>(guest_mem) + 0x70000
             );
@@ -204,12 +213,18 @@ class KvmDevice {
             while(running) {
                 check(ioctl(vcpufd, KVM_RUN, 0), "KVM_RUN");
                 switch (run->exit_reason) {
+                    case KVM_EXIT_MMIO:
+                        if(run->mmio.phys_addr == GuestMemory::MMIO_START && run->mmio.is_write){
+                            char c = run->mmio.data[0];
+                            if (c != '\n')
+                                std::cout << "[MMIO write @ 0x" << std::hex << run->mmio.phys_addr << std::dec << "] " << static_cast<char>(c) << '\n';
+                        }
+                        break;
                     case KVM_EXIT_IO:
                         if(run->io.port == PIO_PORT && run->io.direction == KVM_EXIT_IO_OUT){
                             putchar(*(char *) ((char *)run + run->io.data_offset));
                         }
                         break;
-
                     case KVM_EXIT_HLT:
                         std::cout << "Guest halted. \n";
                         running = false;
