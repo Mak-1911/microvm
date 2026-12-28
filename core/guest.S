@@ -63,6 +63,7 @@ long_mode:
     .byte 0x88, 0x03                                    /* mov [rbx], al*/
     .byte 0xB0, '\n'                                    /* mov al, '\n'*/
     .byte 0x88, 0x03                                    /* mov [rbx], al*/
+    .byte 0xF4
     
 /* Far jump pointer*/
 .align 4
