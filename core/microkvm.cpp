@@ -59,6 +59,7 @@ class KvmDevice {
             }
             std::cout << "Loaded guest: " << size << " bytes\n";
         }
+        std::uint8_t device_counter = 0;
         
     public:
         KvmDevice(){
@@ -214,10 +215,16 @@ class KvmDevice {
                 check(ioctl(vcpufd, KVM_RUN, 0), "KVM_RUN");
                 switch (run->exit_reason) {
                     case KVM_EXIT_MMIO:
-                        if(run->mmio.phys_addr == GuestMemory::MMIO_START && run->mmio.is_write){
-                            char c = run->mmio.data[0];
-                            if (c != '\n')
-                                std::cout << "[MMIO write @ 0x" << std::hex << run->mmio.phys_addr << std::dec << "] " << static_cast<char>(c) << '\n';
+                        if(run->mmio.phys_addr == GuestMemory::MMIO_START){
+                            if (run->mmio.is_write){
+                                char c = run->mmio.data[0];
+                                device_counter++;
+                                if (c != '\n')
+                                    std::cout << "[MMIO write @ 0x" << std::hex << run->mmio.phys_addr << std::dec << "] " << static_cast<char>(c) << '\n';
+                            } else {
+                                run->mmio.data[0] = device_counter;
+                                std::cout << "[MMIO read @ 0x" << std::hex << run->mmio.phys_addr << std::dec << "] " << static_cast<unsigned>(device_counter) << '\n';
+                            }
                         }
                         break;
                     case KVM_EXIT_IO:

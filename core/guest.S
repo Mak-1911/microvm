@@ -57,12 +57,21 @@ long_mode:
     .byte 0xB0, '\n'
     .byte 0xE6, 0x10
 
-    /* After PIO O/P in long mode*/
+    /* MMIO Write*/
     .byte 0x48, 0xC7, 0xC3, 0x00, 0x00, 0x0D, 0x00      /* mov rbx, 0xD0000*/
     .byte 0xB0, 'M'                                     /* mov al, 'M'*/
     .byte 0x88, 0x03                                    /* mov [rbx], al*/
     .byte 0xB0, '\n'                                    /* mov al, '\n'*/
     .byte 0x88, 0x03                                    /* mov [rbx], al*/
+
+    /* MMIO Read: Load from 0xD0000 -> KVM_EXIT_MMIO (is_write=0)*/
+    .byte 0x8A, 0x03            /* mov al, [rbx] — rbx is stil 0xD0000*/
+    .byte 0x04, 0x30            /* add al, '0' - convert to an ascii digit*/
+    .byte 0xE6, 0x10            /* out 0x10, al output through pio*/
+    .byte 0xB0, '\n'            /* mov al, '\n'*/
+    .byte 0xE6, 0x10            /* out 0x10, al*/ 
+    
+    /* Halt*/
     .byte 0xF4
     
 /* Far jump pointer*/
